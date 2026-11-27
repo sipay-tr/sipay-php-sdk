@@ -152,14 +152,17 @@ class HashKeyV2RequestTest extends TestCase
         $this->assertSame('10.5', $request->getJsonObject()['amount']);
     }
 
-    public function testPaymentLinkStaysOnHashV1(): void
+    public function testPaymentLinkSignsWithHashV2(): void
     {
-        $invoice = (new PaymentLinkInvoice($this->createTestOptions()))
+        $options = $this->createTestOptions();
+        $invoice = (new PaymentLinkInvoice($options))
             ->setInvoiceId('INV-1')
             ->setTotal(100)
             ->setCurrencyCode('TRY');
 
-        $this->assertFalse(HashKey::isV2($invoice->getHashKey()));
-        $this->assertCount(3, explode(':', $invoice->getHashKey()));
+        $this->assertSame(
+            hash_hmac('sha256', '100|TRY|' . $options->getMerchantKey() . '|INV-1', $options->getApiSecret()),
+            $invoice->getHashKey()
+        );
     }
 }

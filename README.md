@@ -57,11 +57,10 @@ $paymentInvoice
 
 ### Hash Key (v2)
 
-Every request that carries a `hash_key` (card payments 2D, 3D and saved card, complete payment, confirm payment, status check, refund, card save, card update and card delete) is signed with **hash v2**: `hex(HMAC-SHA256(app_secret, fields joined with '|'))`, 64 hex characters. The SDK builds it for you from your `SipayOptions`. No new setting is needed.
+Every request that carries a `hash_key` (card payments 2D, 3D and saved card, payment link, complete payment, confirm payment, status check, refund, card save, card update and card delete) is signed with **hash v2**: `hex(HMAC-SHA256(app_secret, fields joined with '|'))`, 64 hex characters. The SDK builds it for you from your `SipayOptions`. No new setting is needed.
 
 - **Amounts are sent as strings.** Hash v2 signs each value exactly as it is sent (`100` and `100.00` give different hashes). The SDK therefore sends `total` and the refund `amount` as the same string it signs. A float total of `100.0` is sent as `"100"`. Pass a string such as `'100.00'` to `setTotal()` if you want a fixed format.
 - **No `|` in a signed value.** `invoice_id`, the card holder name and the other signed values must not contain `|`. The SDK throws `Sipay\Exceptions\InvalidArgumentException` before it sends such a request.
-- **Payment links stay on v1.** `/purchase/link` does not accept hash v2 yet, so `PaymentLinkInvoice` still signs with v1.
 
 #### Checking the response hash
 
