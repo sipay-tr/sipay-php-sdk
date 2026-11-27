@@ -54,6 +54,43 @@ class HashKeyTest extends TestCase
         HashKey::generateHashKeyV2([['merchant']], self::SECRET);
     }
 
+    public function htmlValueProvider(): array
+    {
+        return [
+            '<' => ['A<B'],
+            '>' => ['A>B'],
+            'named entity' => ['A&amp;B'],
+            'numeric entity' => ['A&#60;B'],
+            'hex entity' => ['A&#x3c;B'],
+        ];
+    }
+
+    /**
+     * Sipay sanitises HTML in these values before it checks the hash.
+     *
+     * @dataProvider htmlValueProvider
+     */
+    public function testGenerateHashKeyV2RejectsHtmlInAValue(string $value): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('must not contain "<", ">" or an HTML entity');
+
+        HashKey::generateHashKeyV2(['100.00', $value], self::SECRET);
+    }
+
+    public function testGenerateHashKeyV2AcceptsAnAmpersandThatIsNotAnEntity(): void
+    {
+        $this->assertTrue(HashKey::isV2(HashKey::generateHashKeyV2(['100.00', 'A & B'], self::SECRET)));
+    }
+
+    public function testGenerateHashKeyV2RejectsAnEmptySecret(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('The app secret must not be empty.');
+
+        HashKey::generateHashKeyV2(['100.00', 'INV-1'], '');
+    }
+
     public function testValidateHashKeyV2AcceptsAValidHash(): void
     {
         $parts = ['100.00', 1, 'TRY', 'merchant', 'INV-1'];
@@ -106,6 +143,32 @@ class HashKeyTest extends TestCase
         $hashKey = HashKey::generateHashKeyV2(['100.00', 'INV', '1'], self::SECRET);
 
         $this->assertFalse(HashKey::validateHashKeyV2($hashKey, ['100.00', 'INV|1'], self::SECRET));
+    }
+
+    /**
+     * Without the secret check, a hash made with an empty key would pass when the secret is
+     * missing from the config (e.g. getenv() returning false in a non-strict file).
+     */
+    public function testValidationFailsForAnEmptySecret(): void
+    {
+        $response = ['payment_status' => '1', 'total' => '1000.00', 'invoice_id' => 'INV-9', 'order_id' => 'X', 'currency_code' => 'TRY'];
+        $response['hash_key'] = hash_hmac('sha256', '1|1000.00|INV-9|X|TRY', '');
+
+        $this->assertFalse(HashKey::validateHashKeyV2($response['hash_key'], ['1', '1000.00', 'INV-9', 'X', 'TRY'], ''));
+        $this->assertFalse(HashKey::validateResponseHashKey($response, ''));
+    }
+
+    /**
+     * The 3D result reaches the return URL as a query string or a form post.
+     */
+    public function testValidateResponseHashKeySurvivesAQueryStringRoundTrip(): void
+    {
+        $response = ['payment_status' => '1', 'total' => '100.50', 'invoice_id' => 'INV 1+ü&x', 'order_id' => 'ORD-1', 'currency_code' => 'TRY'];
+        $response['hash_key'] = hash_hmac('sha256', implode('|', $response), self::SECRET);
+
+        parse_str(http_build_query($response), $received);
+
+        $this->assertTrue(HashKey::validateResponseHashKey($received, self::SECRET));
     }
 
     public function testValidateResponseHashKeyChecksAPaymentResponse(): void
@@ -180,6 +243,48 @@ class HashKeyTest extends TestCase
         $this->assertTrue(HashKey::isV2(str_repeat('a', 64)));
         $this->assertTrue(HashKey::isV2(str_repeat('A', 64)));
         $this->assertFalse(HashKey::isV2(HashKey::generateHashKey(['1', '2'], self::SECRET)));
+        $this->assertFalse(HashKey::isV2(str_repeat('a', 64) . "
+"));
+    }
+
+    public function amountProvider(): array
+    {
+        return [
+            'string as given' => ['100.00', '100.00'],
+            'string without surrounding spaces' => [' 100.00 ', '100.00'],
+            'int' => [100, '100'],
+            'float with decimals' => [100.5, '100.5'],
+            'whole float' => [100.0, '100'],
+            'float that needs rounding to print' => [100.1, '100.1'],
+            'float with more than 4 decimals' => [0.123456, '0.1235'],
+            'tiny float' => [0.00001, '0'],
+            'tiny negative float' => [-0.00001, '0'],
+            'null' => [null, null],
+        ];
+    }
+
+    /**
+     * @dataProvider amountProvider
+     */
+    public function testFormatAmount($amount, ?string $expected): void
+    {
+        $this->assertSame($expected, HashKey::formatAmount($amount));
+    }
+
+    /**
+     * A (string) cast of a float depends on the "precision" setting.
+     */
+    public function testFormatAmountDoesNotDependOnPrecision(): void
+    {
+        $precision = ini_get('precision');
+        ini_set('precision', '17');
+
+        try {
+            $this->assertSame('100.1', HashKey::formatAmount(100.1));
+            $this->assertSame('50.1', HashKey::formatAmount(50.1));
+        } finally {
+            ini_set('precision', $precision);
+        }
     }
 
     public function testDeprecatedV1ValidationStillDecryptsAV1ResponseHash(): void
@@ -187,5 +292,29 @@ class HashKeyTest extends TestCase
         $hashKey = HashKey::generateHashKey(['1', '100.00', 'INV-1', 'ORD-1', 'TRY'], self::SECRET);
 
         $this->assertSame(['1', '100.00', 'INV-1', 'ORD-1', 'TRY'], HashKey::validateHashKey($hashKey, self::SECRET));
+    }
+
+    /**
+     * After an upgrade, responses are v2: the v1 check must not fail silently on them.
+     */
+    public function testDeprecatedV1ValidationWarnsForAV2Hash(): void
+    {
+        $warnings = [];
+        set_error_handler(function (int $level, string $message) use (&$warnings) {
+            $warnings[] = [$level, $message];
+
+            return true;
+        });
+
+        try {
+            $result = HashKey::validateHashKey(hash_hmac('sha256', '1|100.00|INV-1|ORD-1|TRY', self::SECRET), self::SECRET);
+        } finally {
+            restore_error_handler();
+        }
+
+        $this->assertSame(['', 0, 0, 0, ''], $result);
+        $this->assertCount(1, $warnings);
+        $this->assertSame(E_USER_WARNING, $warnings[0][0]);
+        $this->assertStringContainsString('validateResponseHashKey()', $warnings[0][1]);
     }
 }

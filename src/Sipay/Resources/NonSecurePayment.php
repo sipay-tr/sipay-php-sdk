@@ -296,8 +296,11 @@ class NonSecurePayment extends SipayResource
 
     /**
      * Checks the v2 response hash against the values in this response. A v1 or missing hash fails.
+     *
+     * A valid hash does not mean the payment succeeded: check getPaymentStatus(), and compare
+     * getTotal() and getCurrencyCode() with your own order.
      */
-    public function validateHashKey(string $appSecret): bool
+    public function validateResponseHashKey(string $appSecret): bool
     {
         return HashKey::validateResponseHashKey([
             'payment_status' => $this->getPaymentStatus(),

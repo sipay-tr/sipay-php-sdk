@@ -55,7 +55,7 @@ abstract class PaymentInvoice extends BasePaymentInvoice implements WithHashKey
 
     public function setCurrencyCode($currencyCode)
     {
-        $this->currencyCode = $currencyCode;
+        $this->currencyCode = HashKey::trimValue($currencyCode);
 
         return $this;
     }
@@ -179,19 +179,35 @@ abstract class PaymentInvoice extends BasePaymentInvoice implements WithHashKey
     }
 
     /**
-     * Hash v2 signs the total exactly as it is sent, so it is sent as the same string
-     * (a JSON number such as 100.00 would reach the API as 100).
+     * Sipay reads installments_number as a whole number before it checks the hash ("01" and
+     * "1.0" become 1), so it is sent and signed as an int.
+     *
+     * @throws InvalidArgumentException when the value is not a whole number of at least 1
      */
-    protected function getSignedTotal(): ?string
+    protected function getSignedInstallmentsNumber(): ?int
     {
-        return $this->getTotal() === null ? null : HashKey::formatValue($this->getTotal());
+        $installments = $this->getInstallmentsNumber();
+
+        if ($installments === null) {
+            return null;
+        }
+
+        if (
+            !is_numeric($installments)
+            || (float)$installments !== floor((float)$installments)
+            || (int)$installments < 1
+        ) {
+            throw new InvalidArgumentException('The installments number must be a whole number of at least 1.');
+        }
+
+        return (int)$installments;
     }
 
     public function generateHashKeyParts(): array
     {
         return [
             $this->getSignedTotal(),
-            $this->getInstallmentsNumber(),
+            $this->getSignedInstallmentsNumber(),
             $this->getCurrencyCode(),
             $this->getMerchantKey(),
             $this->getInvoiceId(),
@@ -226,7 +242,7 @@ abstract class PaymentInvoice extends BasePaymentInvoice implements WithHashKey
             $builder->addArray("items", $items);
         }
 
-        $builder->add("installments_number", $this->getInstallmentsNumber())
+        $builder->add("installments_number", $this->getSignedInstallmentsNumber())
             ->add("name", $this->getName())
             ->add("surname", $this->getSurname())
             ->add("invoice_id", $this->getInvoiceId())
@@ -289,7 +305,7 @@ abstract class PaymentInvoice extends BasePaymentInvoice implements WithHashKey
             $builder->appendArray("items", $items);
         }
 
-        $builder->append("installments_number", $this->getInstallmentsNumber())
+        $builder->append("installments_number", $this->getSignedInstallmentsNumber())
             ->append("name", $this->getName())
             ->append("surname", $this->getSurname())
             ->append("invoice_id", $this->getInvoiceId())

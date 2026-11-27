@@ -9,6 +9,7 @@ use Sipay\RequestPayload;
 use Sipay\Requests\Concerns\InteractsHashKey;
 use Sipay\Requests\Contracts\WithHashKey;
 use Sipay\RequestStringBuilder;
+use Sipay\Utils\HashKey;
 
 class CheckTransactionStatusRequest extends RequestPayload implements WithHashKey
 {
@@ -25,7 +26,7 @@ class CheckTransactionStatusRequest extends RequestPayload implements WithHashKe
 
     public function setInvoiceId(string $invoiceId): self
     {
-        $this->invoiceId = $invoiceId;
+        $this->invoiceId = HashKey::trimValue($invoiceId);
 
         return $this;
     }

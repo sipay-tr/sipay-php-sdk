@@ -59,19 +59,24 @@ $paymentInvoice
 
 Every request that carries a `hash_key` (card payments 2D, 3D and saved card, payment link, complete payment, confirm payment, status check, refund, card save, card update and card delete) is signed with **hash v2**: `hex(HMAC-SHA256(app_secret, fields joined with '|'))`, 64 hex characters. The SDK builds it for you from your `SipayOptions`. No new setting is needed.
 
-- **Amounts are sent as strings.** Hash v2 signs each value exactly as it is sent (`100` and `100.00` give different hashes). The SDK therefore sends `total` and the refund `amount` as the same string it signs. A float total of `100.0` is sent as `"100"`. Pass a string such as `'100.00'` to `setTotal()` if you want a fixed format.
-- **No `|` in a signed value.** `invoice_id`, the card holder name and the other signed values must not contain `|`. The SDK throws `Sipay\Exceptions\InvalidArgumentException` before it sends such a request.
+Hash v2 signs each value exactly as Sipay checks it (`100` and `100.00` give different hashes), so the SDK sends and signs the same value:
+
+- **Amounts are sent as strings.** `total` and the refund `amount` are sent as the string that is signed. A string is sent as given. A float is written with `.` and at most 4 decimals, whatever the locale or the `precision` setting: `100.5` is sent as `"100.5"` and `100.0` as `"100"`. Pass a string such as `'100.00'` to `setTotal()` if you want a fixed format.
+- **Text values are trimmed.** Sipay trims signed values before it checks the hash, so the SDK trims `invoice_id`, the card holder name, `customer_number`, `card_token`, `order_id`, `status` and `currency_code` when you set them.
+- **The installments number is a whole number of at least 1.** It is sent as an int (`'01'` becomes `1`); other values throw `Sipay\Exceptions\InvalidArgumentException`.
+- **A refund amount must be greater than 0.** The API treats an amount of `0` like an empty amount and refunds the remaining balance of the sale, so the SDK throws `InvalidArgumentException` instead. The amount is required.
+- **No `|`, `<`, `>` or HTML entities in a signed value.** The SDK throws `InvalidArgumentException` before it sends such a request.
 
 #### Checking the response hash
 
-When the request is signed with v2, Sipay signs the payment result with v2 too. Check this hash before you mark an order as paid, and also compare the total and currency with your own order.
+When the request is signed with v2, Sipay signs the payment result with v2 too.
 
 ```php
 use Sipay\Utils\HashKey;
 
 // 2D payment
 $payment = $sipay->nonSecurePaymentResource()->create($request);
-$isValid = $payment->validateHashKey('<API SECRET>');
+$isValid = $payment->validateResponseHashKey('<API SECRET>');
 
 // 3D payment: on your return_url / cancel_url
 $isValid = HashKey::validateResponseHashKey($_POST ?: $_GET, '<API SECRET>');
@@ -80,10 +85,22 @@ $isValid = HashKey::validateResponseHashKey($_POST ?: $_GET, '<API SECRET>');
 $isValid = HashKey::validateResponseHashKey($_POST, '<API SECRET>', HashKey::SALE_WEBHOOK_FIELDS);
 ```
 
-The hash signs `payment_status` (`status` for the webhook), `total`, `invoice_id`, `order_id` and `currency_code`, in that order, exactly as received. A v1 hash, a missing hash or a changed value fails the check. See `samples/validate_return_url_hash_key.php` and `samples/validate_sale_webhook_hash_key.php`.
+The hash signs `payment_status` (`status` for the webhook), `total`, `invoice_id`, `order_id` and `currency_code`, in that order, exactly as received. A v1 hash, a missing hash, a changed value or an empty API secret fails the check.
+
+A valid hash only proves that Sipay sent these values. Before you mark an order as paid, also:
+
+1. **Find the order by the signed `invoice_id`**, not by the session or the URL.
+2. **Handle each invoice once.** The hash has no nonce, so a genuine result can be sent again.
+3. **Check the status.** A failed payment has a valid hash too: `payment_status` must be `1` (the sale webhook `status` must be `Completed`).
+4. **Compare `total` and `currency_code` with your order.**
+
+See `samples/validate_return_url_hash_key.php` and `samples/validate_sale_webhook_hash_key.php`.
+
+> **Payment links and hosted pages:**
+> These payments are not signed with your v2 request hash, so their results (return URL and sale webhook) carry a **v1** hash until the Sipay hash v1 cutoff, and v2 after it. `validateResponseHashKey()` fails for them until then. Confirm these payments server to server with the status check (`samples/check_transaction_status.php`) instead of relying on the response hash.
 
 > **Deprecated:**
-> `HashKey::validateHashKey()` (the v1 response check) and `HashKey::generateHashKey()` (v1) still work until the Sipay hash v1 cutoff, and will be removed in the first release after it. A v1 hash is not authenticated: whoever holds one valid hash can change the payment status in it without the app secret. See the upgrade notes in [CHANGELOG.md](CHANGELOG.md).
+> `HashKey::validateHashKey()` (the v1 response check) and `HashKey::generateHashKey()` (v1) still work until the Sipay hash v1 cutoff, and will be removed in the first release after it. `validateHashKey()` cannot read a v2 hash and raises an `E_USER_WARNING` when it gets one. A v1 hash is not authenticated: whoever holds one valid hash can change the payment status in it without the app secret. See the upgrade notes in [CHANGELOG.md](CHANGELOG.md).
 
 
 ## Testing

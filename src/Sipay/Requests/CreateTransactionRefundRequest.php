@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Sipay\Requests;
 
+use Sipay\Exceptions\InvalidArgumentException;
 use Sipay\JsonBuilder;
 use Sipay\RequestPayload;
 use Sipay\Requests\Concerns\InteractsHashKey;
@@ -34,7 +35,7 @@ class CreateTransactionRefundRequest extends RequestPayload implements WithHashK
 
     public function setInvoiceId($invoiceId)
     {
-        $this->invoiceId = $invoiceId;
+        $this->invoiceId = HashKey::trimValue($invoiceId);
 
         return $this;
     }
@@ -77,11 +78,27 @@ class CreateTransactionRefundRequest extends RequestPayload implements WithHashK
 
     /**
      * Hash v2 signs the amount exactly as it is sent, so it is sent as the same string.
-     * Without an amount it is not sent and is signed as ''.
+     *
+     * The amount is required: the API rejects a refund without one. An amount of 0 is refused
+     * here, because the API treats "0" like an empty amount and refunds the remaining balance
+     * of the sale.
+     *
+     * @throws InvalidArgumentException when the amount is not a number greater than 0
      */
     protected function getSignedAmount(): ?string
     {
-        return $this->getAmount() === null ? null : HashKey::formatValue($this->getAmount());
+        $amount = HashKey::formatAmount($this->getAmount());
+
+        if ($amount === null) {
+            return null;
+        }
+
+        // Checked on the string that is sent, so a tiny float that is written as "0" fails too.
+        if (!is_numeric($amount) || (float)$amount <= 0) {
+            throw new InvalidArgumentException('The refund amount must be greater than 0.');
+        }
+
+        return $amount;
     }
 
     public function generateHashKeyParts(): array

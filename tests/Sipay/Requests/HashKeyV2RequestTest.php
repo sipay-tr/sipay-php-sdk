@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Sipay\Requests;
 
+use Sipay\Exceptions\InvalidArgumentException;
 use Sipay\Models\NonSecurePaymentInvoice;
 use Sipay\Models\PaymentLinkInvoice;
 use Sipay\Models\SavedCardPaymentInvoice;
@@ -74,6 +75,7 @@ class HashKeyV2RequestTest extends TestCase
                     ->setInvoiceId('INV-1')
                     ->setAmount(10.25);
             }, ['amount', 'invoice_id', 'merchant_key']],
+            // The API rejects this request (amount is required); the hash is still well-formed.
             'refund without an amount' => [function (SipayOptions $options) {
                 return (new CreateTransactionRefundRequest($options))->setInvoiceId('INV-1');
             }, ['amount', 'invoice_id', 'merchant_key']],
@@ -164,5 +166,152 @@ class HashKeyV2RequestTest extends TestCase
             hash_hmac('sha256', '100|TRY|' . $options->getMerchantKey() . '|INV-1', $options->getApiSecret()),
             $invoice->getHashKey()
         );
+    }
+
+    public function testPaymentLinkSendsTheSignedTotal(): void
+    {
+        $invoice = (new PaymentLinkInvoice($this->createTestOptions()))
+            ->setInvoiceId('INV-1')
+            ->setTotal(100.5)
+            ->setCurrencyCode('TRY')
+            ->setItems([]);
+
+        $this->assertSame('100.5', $invoice->getJsonObject()['total']);
+        $this->assertSame('100.5', $invoice->generateHashKeyParts()[0]);
+    }
+
+    public function zeroRefundAmountProvider(): array
+    {
+        return [
+            'int 0' => [0],
+            'float 0.0' => [0.0],
+            'string 0' => ['0'],
+            'string 0.00' => ['0.00'],
+            'negative' => [-1],
+            'float that is written as 0' => [0.00001],
+            'not a number' => ['abc'],
+        ];
+    }
+
+    /**
+     * The API refunds the remaining balance of the sale for an amount of "0".
+     *
+     * @dataProvider zeroRefundAmountProvider
+     */
+    public function testRefundRejectsAnAmountThatIsNotGreaterThanZero($amount): void
+    {
+        $request = (new CreateTransactionRefundRequest($this->createTestOptions()))
+            ->setInvoiceId('INV-1')
+            ->setAmount($amount);
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('The refund amount must be greater than 0.');
+
+        $request->getJsonObject();
+    }
+
+    public function testRefundAcceptsASmallPositiveAmount(): void
+    {
+        $request = (new CreateTransactionRefundRequest($this->createTestOptions()))
+            ->setInvoiceId('INV-1')
+            ->setAmount('0.01');
+
+        $this->assertSame('0.01', $request->getJsonObject()['amount']);
+    }
+
+    public function installmentsProvider(): array
+    {
+        return [
+            'int' => [3, 3],
+            'string' => ['3', 3],
+            'leading zero' => ['01', 1],
+            'decimal' => ['1.0', 1],
+        ];
+    }
+
+    /**
+     * Sipay reads installments_number as a whole number before it checks the hash.
+     *
+     * @dataProvider installmentsProvider
+     */
+    public function testInstallmentsNumberIsSentAndSignedAsAnInt($installments, int $expected): void
+    {
+        $invoice = (new NonSecurePaymentInvoice($this->createTestOptions()))
+            ->setNewCard('John Doe', '4508034508034509', '12', '2026', '000')
+            ->setItems([])
+            ->setInstallmentsNumber($installments);
+
+        $this->assertSame($expected, $invoice->getJsonObject()['installments_number']);
+        $this->assertSame($expected, $invoice->generateHashKeyParts()[1]);
+    }
+
+    public function invalidInstallmentsProvider(): array
+    {
+        return [
+            'zero' => [0],
+            'negative' => [-1],
+            'fraction' => ['1.5'],
+            'not a number' => ['one'],
+        ];
+    }
+
+    /**
+     * @dataProvider invalidInstallmentsProvider
+     */
+    public function testInstallmentsNumberRejectsAValueBelowOne($installments): void
+    {
+        $invoice = (new NonSecurePaymentInvoice($this->createTestOptions()))
+            ->setNewCard('John Doe', '4508034508034509', '12', '2026', '000')
+            ->setItems([])
+            ->setInstallmentsNumber($installments);
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('The installments number must be a whole number of at least 1.');
+
+        $invoice->getJsonObject();
+    }
+
+    /**
+     * Sipay trims these values before it checks the hash, so the SDK sends and signs them trimmed.
+     */
+    public function testSignedTextValuesAreSentAndSignedTrimmed(): void
+    {
+        $options = $this->createTestOptions();
+        $invoice = (new NonSecurePaymentInvoice($options))
+            ->setNewCard('AHMET YILMAZ ', '4508034508034509', '12', '2026', '000')
+            ->setItems([])
+            ->setCurrencyCode(' TRY')
+            ->setInstallmentsNumber(1)
+            ->setInvoiceId('12345 ')
+            ->setTotal('100.00');
+        $body = $invoice->getJsonObject();
+
+        $this->assertSame('12345', $body['invoice_id']);
+        $this->assertSame('AHMET YILMAZ', $body['cc_holder_name']);
+        $this->assertSame('TRY', $body['currency_code']);
+        $this->assertSame(
+            hash_hmac('sha256', '100.00|1|TRY|' . $options->getMerchantKey() . '|12345', $options->getApiSecret()),
+            $body['hash_key']
+        );
+
+        $card = (new CreateCardRequest($options))->setCardHolderName(' John Doe ');
+        $this->assertSame('John Doe', $card->getCardHolderName());
+
+        $delete = (new DeleteCardRequest($options))->setCardToken(' token ')->setCustomerNumber(' 1 ');
+        $this->assertSame(['token', '1'], [$delete->getCardToken(), $delete->getCustomerNumber()]);
+    }
+
+    public function testNonSecurePaymentRequestSignsWhatTheInvoiceSends(): void
+    {
+        $options = $this->createTestOptions();
+        $invoice = (new NonSecurePaymentInvoice($options))
+            ->setNewCard('John Doe', '4508034508034509', '12', '2026', '000')
+            ->setItems([])
+            ->setInstallmentsNumber('01')
+            ->setTotal(100.0);
+        $request = (new CreateNonSecurePaymentRequest($options))->setPaymentInvoice($invoice);
+
+        $this->assertSame($invoice->generateHashKeyParts(), $request->generateHashKeyParts());
+        $this->assertSame($invoice->getJsonObject()['hash_key'], $request->getHashKey());
     }
 }

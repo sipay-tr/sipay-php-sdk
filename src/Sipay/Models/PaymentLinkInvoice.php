@@ -8,6 +8,7 @@ use Sipay\JsonBuilder;
 use Sipay\Requests\Concerns\InteractsHashKey;
 use Sipay\Requests\Contracts\WithHashKey;
 use Sipay\RequestStringBuilder;
+use Sipay\Utils\HashKey;
 
 class PaymentLinkInvoice extends BasePaymentInvoice implements WithHashKey
 {
@@ -50,7 +51,7 @@ class PaymentLinkInvoice extends BasePaymentInvoice implements WithHashKey
 
     public function setCurrencyCode($currencyCode): self
     {
-        $this->currencyCode = $currencyCode;
+        $this->currencyCode = HashKey::trimValue($currencyCode);
 
         return $this;
     }
@@ -58,7 +59,7 @@ class PaymentLinkInvoice extends BasePaymentInvoice implements WithHashKey
     public function generateHashKeyParts(): array
     {
         return [
-            $this->getTotal(),
+            $this->getSignedTotal(),
             $this->getCurrencyCode(),
             $this->getMerchantKey(),
             $this->getInvoiceId(),
@@ -70,7 +71,7 @@ class PaymentLinkInvoice extends BasePaymentInvoice implements WithHashKey
         return JsonBuilder::create()
             ->add("invoice_id", $this->getInvoiceId())
             ->add("invoice_description", $this->getInvoiceDescription())
-            ->add("total", $this->getTotal())
+            ->add("total", $this->getSignedTotal())
             ->addArray("items", $this->getItems())
             ->add("max_installment", $this->getMaxInstallment())
             ->add("cancel_url", $this->getCancelUrl())
@@ -101,7 +102,7 @@ class PaymentLinkInvoice extends BasePaymentInvoice implements WithHashKey
         return RequestStringBuilder::create()
             ->append("invoice_id", $this->getInvoiceId())
             ->append("invoice_description", $this->getInvoiceDescription())
-            ->append("total", $this->getTotal())
+            ->append("total", $this->getSignedTotal())
             ->appendArray("items", $this->getItems())
             ->append("max_installment", $this->getMaxInstallment())
             ->append("cancel_url", $this->getCancelUrl())

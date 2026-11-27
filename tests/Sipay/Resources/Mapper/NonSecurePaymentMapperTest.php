@@ -47,7 +47,7 @@ class NonSecurePaymentMapperTest extends TestCase
 
     public function testValidateHashKeyAcceptsAValidV2Response(): void
     {
-        $this->assertTrue($this->mapResponse($this->v2ResponseData())->validateHashKey(self::SECRET));
+        $this->assertTrue($this->mapResponse($this->v2ResponseData())->validateResponseHashKey(self::SECRET));
     }
 
     public function testValidateHashKeyRejectsAChangedStatus(): void
@@ -55,12 +55,12 @@ class NonSecurePaymentMapperTest extends TestCase
         $data = $this->v2ResponseData();
         $data['payment_status'] = 0;
 
-        $this->assertFalse($this->mapResponse($data)->validateHashKey(self::SECRET));
+        $this->assertFalse($this->mapResponse($data)->validateResponseHashKey(self::SECRET));
     }
 
     public function testValidateHashKeyRejectsAnotherSecret(): void
     {
-        $this->assertFalse($this->mapResponse($this->v2ResponseData())->validateHashKey('another_secret'));
+        $this->assertFalse($this->mapResponse($this->v2ResponseData())->validateResponseHashKey('another_secret'));
     }
 
     public function testValidateHashKeyRejectsAResponseWithoutHash(): void
@@ -68,6 +68,6 @@ class NonSecurePaymentMapperTest extends TestCase
         $data = $this->v2ResponseData();
         unset($data['hash_key']);
 
-        $this->assertFalse($this->mapResponse($data)->validateHashKey(self::SECRET));
+        $this->assertFalse($this->mapResponse($data)->validateResponseHashKey(self::SECRET));
     }
 }

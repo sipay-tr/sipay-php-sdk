@@ -9,6 +9,7 @@ use Sipay\RequestPayload;
 use Sipay\Requests\Concerns\InteractsHashKey;
 use Sipay\Requests\Contracts\WithHashKey;
 use Sipay\RequestStringBuilder;
+use Sipay\Utils\HashKey;
 
 class CompletePaymentRequest extends RequestPayload implements WithHashKey
 {
@@ -27,7 +28,7 @@ class CompletePaymentRequest extends RequestPayload implements WithHashKey
 
     public function setInvoiceId($invoiceId)
     {
-        $this->invoiceId = $invoiceId;
+        $this->invoiceId = HashKey::trimValue($invoiceId);
 
         return $this;
     }
@@ -39,7 +40,7 @@ class CompletePaymentRequest extends RequestPayload implements WithHashKey
 
     public function setOrderId($orderId)
     {
-        $this->orderId = $orderId;
+        $this->orderId = HashKey::trimValue($orderId);
 
         return $this;
     }
@@ -51,7 +52,7 @@ class CompletePaymentRequest extends RequestPayload implements WithHashKey
 
     public function setStatus($status)
     {
-        $this->status = $status;
+        $this->status = HashKey::trimValue($status);
 
         return $this;
     }
