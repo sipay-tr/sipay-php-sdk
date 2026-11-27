@@ -9,8 +9,8 @@ Uses hash v2. Install this version before the Sipay hash v1 cutoff ([PS-3655](ht
 ### Changed
 
 - Every request that carries a `hash_key` is signed with hash v2: `hex(HMAC-SHA256(app_secret, fields joined with '|'))`. This covers card payments (2D, 3D and saved card), payment link, complete payment, confirm payment, status check, refund, card save, card update and card delete. Hash v1 is not sent as a fallback.
-- `total` on card payments and payment links, and `amount` on refunds, are sent as the same string that the hash signs, not as a JSON number. A float is written with `.` and at most 4 decimals, independent of the locale and the `precision` setting.
-- Signed text values (`invoice_id`, card holder name, `customer_number`, `card_token`, `order_id`, `status`, `currency_code`) are trimmed when set, because Sipay trims them before it checks the hash.
+- `total` on card payments and payment links, and `amount` on refunds, are sent as the same string that the hash signs, not as a JSON number. A float is written with `.` and at most 4 decimals, independent of the locale and the `precision` setting. Anything that is not a number or a plain decimal string (e.g. `'1e2'`, `'100,50'`, `true`, `NAN`) throws `Sipay\Exceptions\InvalidArgumentException`.
+- Signed text values (`invoice_id`, card holder name, `customer_number`, `card_token`, `order_id`, `status`, `currency_code`) are trimmed when set, including Unicode spaces such as a no-break space, because Sipay trims them before it checks the hash.
 - `installments_number` on card payments is sent as an int. A value that is not a whole number of at least 1 throws `Sipay\Exceptions\InvalidArgumentException`.
 - A refund amount that is not greater than 0 throws `InvalidArgumentException`. Before, a `"0"` amount reached the API, which refunds the remaining balance of the sale for it.
 - A signed value that contains `|`, `<`, `>` or an HTML entity, or an empty API secret, throws `InvalidArgumentException` before the request is sent.

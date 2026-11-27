@@ -14,7 +14,7 @@ class HashKeyTest extends TestCase
     private const OTHER_SECRET = 'another_app_secret_0123456789abcd';
 
     /**
-     * The fixed vector from the PFINT-1202 test cases, shared with Sipay's reference implementations.
+     * The fixed vector from the hash v2 spec, shared with Sipay's reference implementations.
      */
     public function testGenerateHashKeyV2MatchesTheReferenceVector(): void
     {
@@ -269,6 +269,54 @@ class HashKeyTest extends TestCase
     public function testFormatAmount($amount, ?string $expected): void
     {
         $this->assertSame($expected, HashKey::formatAmount($amount));
+    }
+
+    public function invalidAmountProvider(): array
+    {
+        return [
+            'NAN' => [NAN],
+            'INF' => [INF],
+            'bool' => [true],
+            'exponent string' => ['1e2'],
+            'comma decimal' => ['100,50'],
+            'text' => ['abc'],
+            'empty string' => [''],
+            'array' => [['100']],
+        ];
+    }
+
+    /**
+     * @dataProvider invalidAmountProvider
+     */
+    public function testFormatAmountRejectsAValueThatIsNotAnAmount($amount): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('An amount must be a number, or a decimal string such as "100.50".');
+
+        HashKey::formatAmount($amount);
+    }
+
+    public function trimProvider(): array
+    {
+        return [
+            'ASCII spaces' => [" \t12345\n ", '12345'],
+            'no-break space' => ["12345\u{00A0}", '12345'],
+            'zero-width space' => ["\u{200B}12345", '12345'],
+            'byte order mark' => ["\u{FEFF}12345", '12345'],
+            'inner spaces kept' => ["\u{00A0}AHMET YILMAZ ", 'AHMET YILMAZ'],
+            'not valid UTF-8' => [" \xC3(12345 ", "\xC3(12345"],
+            'not a string' => [12345, 12345],
+        ];
+    }
+
+    /**
+     * Sipay also trims Unicode spaces before it checks the hash.
+     *
+     * @dataProvider trimProvider
+     */
+    public function testTrimValue($value, $expected): void
+    {
+        $this->assertSame($expected, HashKey::trimValue($value));
     }
 
     /**

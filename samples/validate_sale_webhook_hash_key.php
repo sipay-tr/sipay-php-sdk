@@ -35,8 +35,12 @@ if ((string)$payload['status'] !== 'Completed') {
     exit('Payment not completed.');
 }
 
-// 4. The amount and currency must be the ones of this order.
-if ((string)$payload['total'] !== $order['total'] || (string)$payload['currency_code'] !== $order['currency']) {
+// 4. The amount and currency must be the ones of this order. Compare the total as a number:
+//    Sipay may write it in another format than you sent ("100" for "100.00").
+if (
+    abs((float)$payload['total'] - (float)$order['total']) > 0.0001
+    || (string)$payload['currency_code'] !== $order['currency']
+) {
     http_response_code(400);
     exit('Amount or currency mismatch.');
 }
@@ -44,7 +48,7 @@ if ((string)$payload['total'] !== $order['total'] || (string)$payload['currency_
 dump('Order ' . $payload['invoice_id'] . ' is paid.');
 
 /**
- * Stands in for your own order lookup. Store the total exactly as you sent it (e.g. "100.00").
+ * Stands in for your own order lookup.
  */
 function findOrderByInvoiceId(string $invoiceId): ?array
 {

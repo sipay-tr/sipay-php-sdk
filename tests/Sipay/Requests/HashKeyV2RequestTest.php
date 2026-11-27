@@ -15,7 +15,7 @@ use Sipay\Utils\HashKey;
 
 /**
  * Sipay checks a v2 hash by joining the values it received, in the endpoint's field order
- * (PFINT-1202). Each case does the same with the request body the SDK sends.
+ * (hash v2 spec). Each case does the same with the request body the SDK sends.
  */
 class HashKeyV2RequestTest extends TestCase
 {
@@ -189,7 +189,6 @@ class HashKeyV2RequestTest extends TestCase
             'string 0.00' => ['0.00'],
             'negative' => [-1],
             'float that is written as 0' => [0.00001],
-            'not a number' => ['abc'],
         ];
     }
 
@@ -206,6 +205,17 @@ class HashKeyV2RequestTest extends TestCase
 
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage('The refund amount must be greater than 0.');
+
+        $request->getJsonObject();
+    }
+
+    public function testRefundRejectsAnAmountThatIsNotANumber(): void
+    {
+        $request = (new CreateTransactionRefundRequest($this->createTestOptions()))
+            ->setInvoiceId('INV-1')
+            ->setAmount(true);
+
+        $this->expectException(InvalidArgumentException::class);
 
         $request->getJsonObject();
     }

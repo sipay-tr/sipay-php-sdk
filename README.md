@@ -61,8 +61,8 @@ Every request that carries a `hash_key` (card payments 2D, 3D and saved card, pa
 
 Hash v2 signs each value exactly as Sipay checks it (`100` and `100.00` give different hashes), so the SDK sends and signs the same value:
 
-- **Amounts are sent as strings.** `total` and the refund `amount` are sent as the string that is signed. A string is sent as given. A float is written with `.` and at most 4 decimals, whatever the locale or the `precision` setting: `100.5` is sent as `"100.5"` and `100.0` as `"100"`. Pass a string such as `'100.00'` to `setTotal()` if you want a fixed format.
-- **Text values are trimmed.** Sipay trims signed values before it checks the hash, so the SDK trims `invoice_id`, the card holder name, `customer_number`, `card_token`, `order_id`, `status` and `currency_code` when you set them.
+- **Amounts are sent as strings.** `total` and the refund `amount` are sent as the string that is signed. A string is sent as given. A float is written with `.` and at most 4 decimals, whatever the locale or the `precision` setting: `100.5` is sent as `"100.5"` and `100.0` as `"100"`. Pass a string such as `'100.00'` to `setTotal()` if you want a fixed format. Anything that is not a number or a plain decimal string (e.g. `'1e2'`, `'100,50'`, `true`, `NAN`) throws `Sipay\Exceptions\InvalidArgumentException`.
+- **Text values are trimmed.** Sipay trims signed values before it checks the hash, so the SDK trims `invoice_id`, the card holder name, `customer_number`, `card_token`, `order_id`, `status` and `currency_code` when you set them, including Unicode spaces such as a no-break space.
 - **The installments number is a whole number of at least 1.** It is sent as an int (`'01'` becomes `1`); other values throw `Sipay\Exceptions\InvalidArgumentException`.
 - **A refund amount must be greater than 0.** The API treats an amount of `0` like an empty amount and refunds the remaining balance of the sale, so the SDK throws `InvalidArgumentException` instead. The amount is required.
 - **No `|`, `<`, `>` or HTML entities in a signed value.** The SDK throws `InvalidArgumentException` before it sends such a request.
@@ -92,7 +92,7 @@ A valid hash only proves that Sipay sent these values. Before you mark an order 
 1. **Find the order by the signed `invoice_id`**, not by the session or the URL.
 2. **Handle each invoice once.** The hash has no nonce, so a genuine result can be sent again.
 3. **Check the status.** A failed payment has a valid hash too: `payment_status` must be `1` (the sale webhook `status` must be `Completed`).
-4. **Compare `total` and `currency_code` with your order.**
+4. **Compare `total` (as a number) and `currency_code` with your order.** Sipay may write the total in another format than you sent it, e.g. `"100"` for `"100.00"`.
 
 See `samples/validate_return_url_hash_key.php` and `samples/validate_sale_webhook_hash_key.php`.
 

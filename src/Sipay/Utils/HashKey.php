@@ -24,6 +24,10 @@ class HashKey
 
     private const HTML_PATTERN = '/[<>]|&(?:#[0-9]+|#x[0-9a-f]+|[a-z][a-z0-9]*);/i';
 
+    private const DECIMAL_PATTERN = '/\A-?[0-9]+(?:\.[0-9]+)?\z/';
+
+    private const SURROUNDING_SPACE_PATTERN = '/\A[\s\p{Z}\x{200B}\x{FEFF}]+|[\s\p{Z}\x{200B}\x{FEFF}]+\z/u';
+
     /**
      * Hash v2: hex(HMAC-SHA256(app_secret, fields joined with '|')), 64 hex characters.
      *
@@ -154,12 +158,17 @@ class HashKey
      *
      * @internal
      *
-     * @throws InvalidArgumentException when the value is not a scalar
+     * @throws InvalidArgumentException when the value is not an int, a finite float or a decimal
+     *                                  string such as "100.50"
      */
     public static function formatAmount($value): ?string
     {
         if ($value === null) {
             return null;
+        }
+
+        if (is_int($value)) {
+            return (string)$value;
         }
 
         if (is_float($value) && is_finite($value)) {
@@ -168,18 +177,31 @@ class HashKey
             return $amount === '-0' ? '0' : $amount;
         }
 
-        return trim(self::formatValue($value));
+        if (is_string($value) && preg_match(self::DECIMAL_PATTERN, $amount = self::trimValue($value)) === 1) {
+            return $amount;
+        }
+
+        // The value is deliberately not echoed, like the other signed values.
+        throw new InvalidArgumentException('An amount must be a number, or a decimal string such as "100.50".');
     }
 
     /**
      * Sipay trims signed text values before it checks the hash, so the SDK sends and signs them
-     * trimmed too.
+     * trimmed too. Like Sipay, this also removes Unicode spaces such as a no-break space, a
+     * zero-width space or a byte order mark.
      *
      * @internal
      */
     public static function trimValue($value)
     {
-        return is_string($value) ? trim($value) : $value;
+        if (!is_string($value)) {
+            return $value;
+        }
+
+        $trimmed = preg_replace(self::SURROUNDING_SPACE_PATTERN, '', $value);
+
+        // Not valid UTF-8: fall back to the ASCII spaces.
+        return $trimmed === null ? trim($value) : $trimmed;
     }
 
     /**
