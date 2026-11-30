@@ -9,6 +9,7 @@ use Sipay\RequestPayload;
 use Sipay\Requests\Concerns\InteractsHashKey;
 use Sipay\Requests\Contracts\WithHashKey;
 use Sipay\RequestStringBuilder;
+use Sipay\Utils\HashKey;
 
 class CreateCardRequest extends RequestPayload implements WithHashKey
 {
@@ -37,7 +38,7 @@ class CreateCardRequest extends RequestPayload implements WithHashKey
 
     public function setCardHolderName(string $cardHolderName): self
     {
-        $this->cardHolderName = $cardHolderName;
+        $this->cardHolderName = HashKey::trimValue($cardHolderName);
 
         return $this;
     }

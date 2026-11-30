@@ -65,4 +65,17 @@ $request->setPaymentInvoice($paymentInvoice);
 
 $nonSecurePayment = $sipay->nonSecurePaymentResource()->create($request);
 
+// The SDK signs the request with hash v2, so Sipay signs the response with hash v2 too.
+// Check it before you trust the payment result. A valid hash alone does not mean "paid": also
+// check the payment status, and the total and currency against your own order.
+if (!$nonSecurePayment->validateResponseHashKey($sipayOptions->getApiSecret())) {
+    exit('Invalid response hash: do not mark the order as paid.');
+}
+if ((string)$nonSecurePayment->getPaymentStatus() !== '1') {
+    exit('Payment failed.');
+}
+if (abs((float)$nonSecurePayment->getTotal() - $total) > 0.001 || $nonSecurePayment->getCurrencyCode() !== $currencyCode) {
+    exit('Amount or currency mismatch.');
+}
+
 dump($nonSecurePayment);

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Sipay\Models;
 
 use Sipay\Model;
+use Sipay\Utils\HashKey;
 
 abstract class BasePaymentInvoice extends Model
 {
@@ -59,7 +60,7 @@ abstract class BasePaymentInvoice extends Model
 
     public function setInvoiceId($invoiceId)
     {
-        $this->invoiceId = $invoiceId;
+        $this->invoiceId = HashKey::trimValue($invoiceId);
 
         return $this;
     }
@@ -74,6 +75,15 @@ abstract class BasePaymentInvoice extends Model
         $this->total = $total;
 
         return $this;
+    }
+
+    /**
+     * Hash v2 signs the total exactly as it is sent, so it is sent as the same string
+     * (a JSON number such as 100.00 would reach the API as 100).
+     */
+    protected function getSignedTotal(): ?string
+    {
+        return HashKey::formatAmount($this->getTotal());
     }
 
     public function getItems(): array

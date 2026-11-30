@@ -29,13 +29,8 @@ class CreateNonSecurePaymentRequest extends RequestPayload implements WithHashKe
 
     public function generateHashKeyParts(): array
     {
-        return [
-            $this->paymentInvoice->getTotal(),
-            $this->paymentInvoice->getInstallmentsNumber(),
-            $this->paymentInvoice->getCurrencyCode(),
-            $this->getMerchantKey(),
-            $this->paymentInvoice->getInvoiceId(),
-        ];
+        // The invoice builds the body that is sent, so it also gives the values that are signed.
+        return $this->paymentInvoice->generateHashKeyParts();
     }
 
     public function getJsonObject()
